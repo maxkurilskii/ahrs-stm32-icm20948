@@ -1,0 +1,1 @@
+print("ApplicationManager test package")
