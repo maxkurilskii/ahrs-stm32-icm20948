@@ -2,36 +2,29 @@ from enum import Enum, IntEnum, auto
 
 PROTOTOL_START_BYTE  = 0x23 #b'\x23' or b'#'(35)
 
-
-class ControlCommands(IntEnum):
-    CHECK_DEVICE_STATUS = auto()
-    HANDSHAKE           = auto()
-    START_QUAT_MEAS     = auto()
-    STOP_QUAT_MEAS      = auto()
-    SET_REF_TIME        = auto()
-    START_CALIBRATE     = auto()
-    STOP_CALIBRATE      = auto()
-    SET_CALIB_DATA      = auto()
-
-class MessageCode(Enum):
+class MessageCode(IntEnum):
     """Message identifiers used by the STM32 UART protocol."""
-    # (HOST -> STM) Control and status msg codes (requests) 
+    # HOST -> STM32: requests
     CHECK_DEVICE_STATUS = 0x08
     HANDSHAKE           = 0x09
-    START_QUAT_MEAS     = 0x10      # Start quat measuring command
-    STOP_QUAT_MEAS      = 0x11      # Stop quat measuring command
-    SET_REF_TIME        = 0x12      # Set reference time based on host posix timestamp 
-    START_CALIBRATE     = 0x14      # Start streaming imu scaled measurements command
-    STOP_CALIBRATE      = 0x15      # Stop streaming imu scaled measurements command
-    SET_CALIB_DATA      = 0x16      # Send calibration parameters for magnetometer
-    # (STM -> HOST) Responce msg codes 
-    ACK                 = 0x17
-    NACK                = 0x18
-    # HEARTBEAT         = 0x19
-    IMU_SCALED_MEAS     = 0x42      # IMU measurement message (reserved ! not realised yet)
-    QUAT_MEAS           = 0x43
-    # ERROR_STATUS      = 0x13      # Error status message (reserved ! not realised yet)
+    SET_REF_TIME        = 0x10      # Set reference time based on host posix timestamp 
+    START_QUAT_MEAS     = 0x11      # Start quat measuring command
+    STOP_QUAT_MEAS      = 0x12      # Stop quat measuring command
+    START_CALIBRATE     = 0x13      # Start streaming imu scaled measurements command
+    STOP_CALIBRATE      = 0x14      # Stop streaming imu scaled measurements command
+    SET_CALIB_DATA      = 0x15      # Send calibration parameters for magnetometer
 
+    # STM32 -> HOST: responses
+    ACK                 = 0x16
+    NACK                = 0x17
+    DEVICE_STATUS       = 0x18
+
+    # STM32 -> HOST: telemetry
+    IMU_SCALED_MEAS     = 0x42
+    QUAT_MEAS           = 0x43
+
+    # STM32 -> HOST: requests
+    # HEARTBEAT         = 0x20
 
 # dict for correspondence of msg code and payload length (data len) byte
 MsgCodePayloadDict = {
