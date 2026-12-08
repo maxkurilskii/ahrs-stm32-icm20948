@@ -4,83 +4,29 @@ import threading
 from queue import Queue, Empty, Full
 from enum import Enum, IntEnum, auto
 import serial
-import struct
 import time
 from typing import Union, Optional
 
-from src.communication.com_dataclasses import   AcknowledgeResponse,\
-                                                PendingRequest, \
-                                                DeviceStatusResponse
+from src.app_control.app_fsm import (ControlCommands, ControlCmdState,
+                                ConnectionState, AppState,  
+                                PendingRequest,
+                                control_cmd_2_msg_code_mapper, 
+                                keyboard_2_control_cmd_mapper)
 
-from src.communication.com_protocol_codes import    MessageCode, \
-                                                    ControlCommands, \
-                                                    ErrorCode
-from rx_worker import RxMsgHandlerThread
+from src.communication.com_protocol_codes import MessageCode, ErrorCode
+
+from src.communication.device_responses import  (AcknowledgeResponse,
+                                                StatusResponse)
+
+from src.app_control.rx_worker import RxMsgHandlerThread
 # from calib_worker import CalibrationHandlerThread
 
 from src.communication.serial_handler import MsgCommunicator
-from src.measlog.imu_csv_logger import ImuLogger
-
-from keyboard_cmd_source import KeyboardListener, KeyBoardCommmands
-
-
-
-class AppState(IntEnum):
-    UNKNOWN                           = auto()
-    IDLE                              = auto()
-    # REF_TIME_REQUEST_PENDING          = auto()
-    # QUAT_STREAM_REQUEST_PENDING       = auto()
-    QUAT_STREAM_ACTIVE                = auto()
-    QUAT_STREAM_PAUSED                = auto()
-    # CALIB_MEAS_ACQUISITION   = 4
-    # CALIB_PARAM_ESTIMATION   = 5
-    # CALIBRATE_REQUEST_PENDING         = auto()
-    CALIBRATION                       = auto()
-
-
-class ConnectionState(IntEnum):
-    NOT_EST           = auto()
-    ESTABLISHED       = auto()
-    LOST              = auto()
-
-    # SCALED_MEAS_RX    = auto()
-    # CALIB_PARAM_TX    = auto()
-    # QUAT_MEAS_RX      = auto()
-
-
-class ControlCmdState(IntEnum):
-    PENDING  = auto()
-    DONE     = auto()
-    CANCELED = auto()
-
-
-class AcknowledgeTimeoutError(Exception):
-    pass
-
+# from src.measlog.imu_csv_logger import ImuLogger
+from src.app_control.keyboard_cmd_source import KeyboardListener, KeyBoardCommmands
 
 
 class ApplicationManager(threading.Thread):
-    
-    control_cmd_2_msg_code_mapper = {
-        ControlCommands.HANDSHAKE:       MessageCode.HANDSHAKE,
-        ControlCommands.SET_CALIB_DATA:  MessageCode.SET_CALIB_DATA,
-        ControlCommands.CHECK_DEVICE_STATUS: MessageCode.CHECK_DEVICE_STATUS,
-        ControlCommands.START_QUAT_MEAS: MessageCode.START_QUAT_MEAS,
-        ControlCommands.STOP_QUAT_MEAS:  MessageCode.STOP_QUAT_MEAS,
-        ControlCommands.SET_REF_TIME:    MessageCode.SET_REF_TIME,
-        ControlCommands.START_CALIBRATE: MessageCode.START_CALIBRATE,
-        ControlCommands.STOP_CALIBRATE:  MessageCode.STOP_CALIBRATE,
-    }
-
-    keyboard_2_control_cmd_mapper = {
-        KeyBoardCommmands.CHECK_DEVICE_STATUS:  ControlCommands.CHECK_DEVICE_STATUS,
-        KeyBoardCommmands.START_QUAT_MEAS:      ControlCommands.START_QUAT_MEAS,
-        KeyBoardCommmands.STOP_QUAT_MEAS:       ControlCommands.STOP_QUAT_MEAS,
-        # KeyBoardCommmands.START_CALIBRATE:      ControlCommands.START_CALIBRATE,
-        # KeyBoardCommmands.STOP_CALIBRATE:       ControlCommands.STOP_CALIBRATE,
-        # KeyBoardCommmands.SET_CALIB_DATA:       ControlCommands.SET_CALIB_DATA
-    }
-
     def __init__(self,
                 transport: MsgCommunicator,
                 man_queue: Queue,
@@ -94,15 +40,13 @@ class ApplicationManager(threading.Thread):
         self.man_queue = man_queue
         self._stop_event = stop_event 
 
-        self._request_id = 1
+        self._request_id = 0
         self._request_table = request_table
         self._request_timeout = request_timeout
         self._resp_error_cntr = 0
         self._max_resp_errors = 3
-        self._last_response: Optional[AcknowledgeResponse] = None
-        # self._response_updated = False
 
-        self._cntrl_cmd_state: Optional[ControlCmdState] = None
+        self._cntrl_cmd_state: Optional[ControlCmdState] = ControlCmdState.DONE
         self._app_state = AppState.IDLE 
         # self._app_lock = threading.Lock()
         self._conn_state = ConnectionState.NOT_EST
@@ -118,30 +62,34 @@ class ApplicationManager(threading.Thread):
 
 
 
-
+  
     def run(self):
         self._init_procedure()
         while not self._stop_event.is_set() and self._conn_state is ConnectionState.ESTABLISHED:
-            # --------------------------------------------------------------
-            # Handle UNKNOW app state in 'non-blocking' mode 
-            # (only ESC keyboard cmd is allowed) 
-            # --------------------------------------------------------------
-            if self._app_state is AppState.UNKNOWN: # or check_status_timeout
-                self.check_device_status() # should be non-blocking!
-                if self._conn_state is not ConnectionState.ESTABLISHED:
-                    return
-            
             try:
-                task: Union[AcknowledgeResponse, KeyBoardCommmands, DeviceStatusResponse] = self.man_queue.get(timeout = 0.05)
-                if not isinstance(task, (AcknowledgeResponse, KeyBoardCommmands, DeviceStatusResponse)):
-                    raise TypeError(f"Get wrong command type! Expected AcknowledgeResponse or KeyBoardCommmands or DeviceStatusResponse")
-                if isinstance(task, (AcknowledgeResponse, DeviceStatusResponse)):
+                # --------------------------------------------------------------
+                # Handle UNKNOW app state in 'non-blocking' mode 
+                # (only ESC keyboard cmd is allowed) 
+                # --------------------------------------------------------------
+                if self._app_state is AppState.UNKNOWN: # or check_status_timeout
+                    self.check_device_status() # should be non-blocking!
+                    # if self._conn_state is not ConnectionState.ESTABLISHED:
+                    #     return
+                task: Union[KeyBoardCommmands, AcknowledgeResponse, StatusResponse] = self.man_queue.get(timeout = 0.05)
+                if not isinstance(task, (AcknowledgeResponse, KeyBoardCommmands, StatusResponse)):
+                    raise TypeError(f"Get wrong command type! Expected AcknowledgeResponse or KeyBoardCommmands or StatusResponse")
+                
+                if isinstance(task, (AcknowledgeResponse, StatusResponse)):
                     self.handle_response(task)
-                else:
+                elif isinstance(task, KeyBoardCommmands):
                     self.handle_keyboard_command(task)
+                else:
+                    raise TypeError(f"Unexpected queue item: {type(task)}")
 
             except serial.SerialException as e:
                 print(f"UART TX failed: {e}")
+                self._conn_state = ConnectionState.LOST
+                self._app_state = AppState.UNKNOWN
                 
             except Empty:
                 pass
@@ -187,7 +135,6 @@ class ApplicationManager(threading.Thread):
             
         self._reset_connection_stats()
 
-
         self._app_state = AppState.UNKNOWN
 
         # Start keyboard thread
@@ -232,8 +179,6 @@ class ApplicationManager(threading.Thread):
             return
         self.handle_request(ControlCommands.CHECK_DEVICE_STATUS)
         
-
-      
 
     def handle_keyboard_command(self, kb_cmd: KeyBoardCommmands):
         # Process most priority keyboard cmd
@@ -316,61 +261,108 @@ class ApplicationManager(threading.Thread):
             raise
 
     def _get_matching_control_cmd(self, keyboard_cmd) -> Optional[ControlCommands]:
-        res = self.keyboard_2_control_cmd_mapper.get(keyboard_cmd, None)
+        res = keyboard_2_control_cmd_mapper.get(keyboard_cmd, None)
         if not res:
             print("Keyboard command doesn't match the control command\n", end='')
         return res 
     
     def _get_matching_msg_code(self, control_cmd):
-        res = self.control_cmd_2_msg_code_mapper.get(control_cmd, None)
+        res = control_cmd_2_msg_code_mapper.get(control_cmd, None)
         if not res:
             print("Control command doesn't match the msg code\n", end='')
         return res 
 
     
-    def handle_response(self, response: Union[AcknowledgeResponse, DeviceStatusResponse]) -> Union[AcknowledgeResponse, DeviceStatusResponse, None]: 
-        # if ack_resp is None or not isinstance(ack_resp, AcknowledgeResponse):
-        #     self._update_response_errors()
-        #     return
+    def handle_response(self, response: Union[AcknowledgeResponse, StatusResponse]) -> Union[AcknowledgeResponse, StatusResponse, None]: 
+
         req: Optional[PendingRequest] = self._request_table.get(response.request_id, None)
-        if req is None or not isinstance(req, PendingRequest):
+        if req is None:
             print(f"Unknown or expired request ID: {response.request_id}, msg code: {response.msg_code}\n", end='')
-            self._update_response_errors()
-            self._app_state = AppState.UNKNOWN
+            # self._update_response_errors()
+            # self._app_state = AppState.UNKNOWN
             return None
         
-        if response.msg_code not in (MessageCode.ACK, MessageCode.NACK, MessageCode.CHECK_DEVICE_STATUS):
-            print(f"Unexpected response code: {response.msg_code}\n",end='')
-            self._update_response_errors()
-            self._cancel_request(req)
-            self._app_state = AppState.UNKNOWN
-            return None
-            
         if response.control_cmd_val != req.control_cmd.value:
             print(f"response control cmd didn't match pending control cmd. Received: {response.request_id}, {response.msg_code}\n", end = '')
             self._update_response_errors()
-            self._cancel_request(req)
-            self._app_state = AppState.UNKNOWN
             return None
 
+        if isinstance(response, AcknowledgeResponse) and response.msg_code == MessageCode.NACK:
+            print(f"Request NOT accepted (NACK): {req.control_cmd}\n",end='')
+            # IF NACK is received -> connection is stable -> there are stm-side failures
+            print(f"Command {req.control_cmd} was canceled\n", end='')
+            self._cntrl_cmd_state = ControlCmdState.CANCELED
+            self.handle_not_ack_response(response)
+        
+        elif isinstance(response, AcknowledgeResponse) and response.msg_code == MessageCode.ACK: 
+            print(f"Request accepted (ACK): {req.control_cmd}\n", end='')
+            self._cntrl_cmd_state = ControlCmdState.DONE
+            self.handle_ack_response(response)
+        
+        elif isinstance(response, StatusResponse) and response.msg_code == MessageCode.DEVICE_STATUS: 
+            print(f"Request accepted (DEV_STATUS): {req.control_cmd}\n", end='')
+            self._cntrl_cmd_state = ControlCmdState.DONE
+            self.handle_device_status_response(response)
+        else:
+            print(f"Not valid msg code in response\n", end='')
+            self._update_response_errors()
+            return None
+        
         # Remove completed request
         self._request_table.pop(req.request_id, None)
         # Reset accumulated response errors 
         self._resp_error_cntr = 0
-
-        if response.msg_code == MessageCode.NACK:
-            print(f"Request NOT accepted (NACK): {req.control_cmd}\n",end='')
-            # IF NACK is received -> connection is stable -> there are stm-side failures
-            self.log_error_code(response)
-            print(f"Command {req.control_cmd} was canceled\n", end='')
-            self._cntrl_cmd_state = ControlCmdState.CANCELED
-            return None
-
-        print(f"Request accepted (ACK): {req.control_cmd}\n", end='')
-        self._cntrl_cmd_state = ControlCmdState.DONE
-        self.change_app_state(response)
         return response
-        # self._last_response = ack_resp
+
+    
+    def handle_not_ack_response(self, response: Union[AcknowledgeResponse, StatusResponse]):
+        # log_error_code
+        # if (response.control_cmd_val == ControlCommands.STOP_QUAT_MEAS.value 
+        #     and self._app_state is AppState.QUAT_STREAM_ACTIVE):
+        #     # self._app_state = AppState.UNKNOWN
+        #     self._update_response_errors()
+
+        if response.error_code == ErrorCode.INC_CRC.value:
+            print("Incorrect CRC")
+        ...
+
+        # if (resp.control_cmd_val == ControlCommands.STOP_CALIBRATE.value 
+        #     and self._app_state is AppState.CALIBRATION):
+        #     self._app_state = AppState.UNKNOWN
+        #     # NOTE: if calib is on STM it is important to stop in this state
+        #     # self.stop_calibration()
+        #     self._update_response_errors()
+        #     return
+    
+    def handle_ack_response(self, response: AcknowledgeResponse):
+        control_cmd = ControlCommands(response.control_cmd_val)
+        if control_cmd in [ControlCommands.HANDSHAKE, ControlCommands.SET_REF_TIME]:
+            self._app_state = AppState.IDLE
+             
+        elif control_cmd == ControlCommands.START_QUAT_MEAS:
+            # self._conn_state = ConnectionState.QUAT_MEAS_RX
+            self._app_state = AppState.QUAT_STREAM_ACTIVE
+
+        elif control_cmd == ControlCommands.STOP_QUAT_MEAS:
+            # self._conn_state = ConnectionState.QUAT_MEAS_RX
+            # self._app_state = AppState.QUAT_STREAM_PAUSED
+            self._app_state = AppState.IDLE
+
+    def handle_device_status_response(self, response: StatusResponse):
+        # self.log_device_status(response.dev_state)
+        # NOTE: dev_state can not be UNKNOWN !
+        try: 
+            dev_state = AppState(response.dev_state_val)
+            if dev_state == AppState.UNKNOWN:
+                raise ValueError("STM returned UNKNOWN state")
+        except ValueError:
+            print(f"Device state is unknown: {response.dev_state_val}\n", end='')
+            self._app_state = AppState.UNKNOWN
+            self._update_response_errors()
+            return
+        else:
+            self._app_state = dev_state
+            self._app_unknown_counter = 0
 
     def _update_response_errors(self):
         self._resp_error_cntr += 1
@@ -390,41 +382,6 @@ class ApplicationManager(threading.Thread):
             self._request_table.pop(req_id)
         self._cntrl_cmd_state = ControlCmdState.CANCELED
 
-    def log_error_code(self, resp: Union[AcknowledgeResponse, DeviceStatusResponse]):
-        if resp.error_code == ErrorCode.INC_CRC.value:
-            print("Incorrect CRC")
-        ...
-
-    def change_app_state(self, response: Union[AcknowledgeResponse, DeviceStatusResponse]):
-
-        control_cmd = ControlCommands(response.control_cmd_val)
-        
-        if control_cmd == ControlCommands.CHECK_DEVICE_STATUS and isinstance(response, DeviceStatusResponse):
-           # self.log_device_status(response.dev_state)
-           # NOTE: dev_state can not be UNKNOWN !
-           try: 
-                dev_state = AppState(response.dev_state_val)
-           except ValueError:
-                print(f"Device state is unknown: {response.dev_state_val}\n", end='')
-                self._app_state = AppState.UNKNOWN
-                return
-           else:
-                self._app_state = dev_state
-                self._app_unknown_counter = 0
-                return
-
-        if control_cmd in [ControlCommands.HANDSHAKE, ControlCommands.SET_REF_TIME]:
-            self._app_state = AppState.IDLE
-
-        elif control_cmd == ControlCommands.START_QUAT_MEAS:
-            # self._conn_state = ConnectionState.QUAT_MEAS_RX
-            self._app_state = AppState.QUAT_STREAM_ACTIVE
-
-        elif control_cmd == ControlCommands.STOP_QUAT_MEAS:
-            # self._conn_state = ConnectionState.QUAT_MEAS_RX
-            # self._app_state = AppState.QUAT_STREAM_PAUSED
-            self._app_state = AppState.IDLE
-
 
     def establish_connection(self):
         self._clean_man_queue() # clean all tasks in manager queue
@@ -438,7 +395,9 @@ class ApplicationManager(threading.Thread):
             self._cancel_all_requests() # clean all requests in reqest table
             return
         resp = self.handle_response(task)
-        if resp is not None and resp.control_cmd_val == ControlCommands.HANDSHAKE.value:
+        if (isinstance(resp, AcknowledgeResponse)  
+            and resp.msg_code == MessageCode.ACK
+            and resp.control_cmd_val == ControlCommands.HANDSHAKE.value):
            self._conn_state = ConnectionState.ESTABLISHED
         
     def set_reference_time(self):
@@ -456,9 +415,10 @@ class ApplicationManager(threading.Thread):
             return
         
         resp = self.handle_response(task)
-        if resp is not None and resp.control_cmd_val == ControlCommands.SET_REF_TIME.value:
+        if (isinstance(resp, AcknowledgeResponse)  
+            and resp.msg_code == MessageCode.ACK
+            and resp.control_cmd_val == ControlCommands.SET_REF_TIME.value):
             self.ref_time_us = reference_time_us
-
 
     def _clean_man_queue(self):
         while True:
