@@ -17,11 +17,10 @@ import struct
 from enum import Enum
 
 from src.communication.com_protocol_codes import MessageCode
-from src.communication.com_dataclasses import ReadImuScaledMeasResponse
-# from src.communication.msg_parser import ProtocolSerialParser, ParserQueueEmptyError, ParserCrc16Error
+from src.communication.device_responses import ImuScaledMeasResponse
 from src.communication.stream_parser import StreamParser, ParserQueueEmptyError
 from src.communication.msg_encoder import ProtocolEncoder
-from src.measlog.imu_csv_logger import ImuLogger
+# from src.measlog.imu_csv_logger import ImuLogger
 
     
 
@@ -158,7 +157,7 @@ def main():
                 g_x, g_y, g_z,  \
                 m_x, m_y, m_z,  \
                 timestamp, _ = struct.unpack_from('<9f1Q1H', msg, offset=3)
-                scaled_meas_logger.save_scaled_data(ReadImuScaledMeasResponse((a_x, a_y, a_z),
+                scaled_meas_logger.save_scaled_data(ImuScaledMeasResponse((a_x, a_y, a_z),
                                                                                 (g_x, g_y, g_z), 
                                                                                 (m_x, m_y, m_z),
                                                                                 timestamp))
