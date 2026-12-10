@@ -47,7 +47,7 @@ class KeyboardListener:
                 return False
             
             if isinstance(key, KeyCode):
-                print("\nНажатие обычной клавиши")
+                # print("\nНажатие обычной клавиши\n",end='')
                 if key.char is None:
                     return
                 key_n = key.char.upper()
@@ -56,10 +56,15 @@ class KeyboardListener:
                     return
                 self.pressed_keys.add(key_n)
 
-                # print(f"Сама клавиша: {key}, char: {key.char}, fchar: {key.from_char('A')}, is_dead: {key.is_dead}")
                 command = self.KEY_CMD_MAP.get(key_n, None)
                 if command is not None:
                     self.queue.put(command)
+                else:
+                    print("\nНет подходящей команды\n",end='')
+                    print("Существующие команды:\n",end='')
+                    print(*[f"{k} - {v.name}\n" for k, v in self.KEY_CMD_MAP.items()], sep='',end='')
+                    print("Esc - Выход из программы\n",end='')
+
 
 
     def _on_release(self, key):
