@@ -8,7 +8,7 @@ import time
 from typing import Union, Optional
 
 from src.app_control.app_fsm import (ControlCommands, ControlCmdState,
-                                ConnectionState, AppState,  
+                                ConnectionState, AppState,  DeviceState,
                                 PendingRequest,
                                 control_cmd_2_msg_code_mapper, 
                                 keyboard_2_control_cmd_mapper)
@@ -30,6 +30,7 @@ class ApplicationManager(threading.Thread):
     def __init__(self,
                 transport: MsgCommunicator,
                 man_queue: Queue,
+                man_queue_timeout: Union[int, float],
                 request_table: dict,
                 request_timeout: Union[int, float],
                 stop_event: threading.Event):
@@ -38,6 +39,7 @@ class ApplicationManager(threading.Thread):
 
         self.transport = transport
         self.man_queue = man_queue
+        self.man_queue_timeout = man_queue_timeout
         self._stop_event = stop_event 
 
         self._request_id = 0
@@ -50,17 +52,14 @@ class ApplicationManager(threading.Thread):
         self._app_state = AppState.IDLE 
         # self._app_lock = threading.Lock()
         self._conn_state = ConnectionState.NOT_EST
-        # self._condition = threading.Condition()
         self._connect_tries = 2
         # self._connection_wait_time = 2
         self._app_unknown_counter = 0
-        self._app_unknown_limit = 2
+        self._app_unknown_limit = 2 # 2 / self.man_queue_timeout 
 
         self._kb_thread = KeyboardListener(man_queue)
 
         self.ref_time_us = None
-
-
 
   
     def run(self):
@@ -72,10 +71,14 @@ class ApplicationManager(threading.Thread):
                 # (only ESC keyboard cmd is allowed) 
                 # --------------------------------------------------------------
                 if self._app_state is AppState.UNKNOWN: # or check_status_timeout
+                    self._app_unknown_counter += 1 # resets to zero in change_app_state() method
+                    if self._app_unknown_counter > self._app_unknown_limit:
+                        self._conn_state = ConnectionState.LOST
+                        print("Unknown application timeout exceeded\n", end='')
+                        return
                     self.check_device_status() # should be non-blocking!
-                    # if self._conn_state is not ConnectionState.ESTABLISHED:
-                    #     return
-                task: Union[KeyBoardCommmands, AcknowledgeResponse, StatusResponse] = self.man_queue.get(timeout = 0.05)
+
+                task: Union[KeyBoardCommmands, AcknowledgeResponse, StatusResponse] = self.man_queue.get(timeout = self.man_queue_timeout)
                 if not isinstance(task, (AcknowledgeResponse, KeyBoardCommmands, StatusResponse)):
                     raise TypeError(f"Get wrong command type! Expected AcknowledgeResponse or KeyBoardCommmands or StatusResponse")
                 
@@ -87,9 +90,12 @@ class ApplicationManager(threading.Thread):
                     raise TypeError(f"Unexpected queue item: {type(task)}")
 
             except serial.SerialException as e:
-                print(f"UART TX failed: {e}")
-                self._conn_state = ConnectionState.LOST
-                self._app_state = AppState.UNKNOWN
+                print(f"({self.name}): UART TX failed - {e}\n", end='')
+                # self._conn_state = ConnectionState.LOST
+                # self._app_state = AppState.UNKNOWN
+                print(f"({self.name}). Closing application ... \n", end='')
+                self._stop_event.set()
+                return
                 
             except Empty:
                 pass
@@ -98,7 +104,6 @@ class ApplicationManager(threading.Thread):
             # Check pending requests
             # --------------------------------------------------------------
             self.check_pending_requests()
-            
             
 
     def _init_procedure(self):
@@ -140,6 +145,7 @@ class ApplicationManager(threading.Thread):
         # Start keyboard thread
         try:
             self._kb_thread.start() # blocking
+            print("Keyboard listener thread activated\n",end='')
         except Exception as e:
             print(f"Keyboard thread starting error: {e}\n", end='')
             raise
@@ -151,11 +157,12 @@ class ApplicationManager(threading.Thread):
     def stop_keyboard_listener(self):
         if self._kb_thread is not None:
             self._kb_thread.stop()
+            print("Keybord listener thread stopped\n", end='')
 
     def check_pending_requests(self):
         for request_id, request in list(self._request_table.items()):
             if time.monotonic() >= request.deadline:
-                print(f"Request {request_id} timeout!\n",end='')
+                print(f"Request {request_id} - {request.control_cmd.name} timeout!\n",end='')
                 self._cancel_request(request)
                 self._update_response_errors()
                 self._app_state = AppState.UNKNOWN
@@ -173,17 +180,13 @@ class ApplicationManager(threading.Thread):
         if self._cntrl_cmd_state is ControlCmdState.PENDING:
             return
         print("Device status unknown. Fetching ...\n", end='')
-        self._app_unknown_counter += 1 # resets to zero in change_app_state() method
-        if self._app_unknown_counter > self._app_unknown_limit:
-            self._conn_state = ConnectionState.LOST
-            return
         self.handle_request(ControlCommands.CHECK_DEVICE_STATUS)
         
 
     def handle_keyboard_command(self, kb_cmd: KeyBoardCommmands):
         # Process most priority keyboard cmd
         if kb_cmd == KeyBoardCommmands.SHUTDOWN:
-            print("'ESC' pressed. App exitting ...\n", end='')
+            print("ESC pressed. App exitting ...\n", end='')
             self._stop_event.set()
             return
         
@@ -208,7 +211,7 @@ class ApplicationManager(threading.Thread):
 
         elif kb_cmd == KeyBoardCommmands.START_QUAT_MEAS:
             if self._app_state not in (AppState.IDLE, AppState.QUAT_STREAM_PAUSED):
-                print(f"Cannot start quaternion stream in {self._app_state}\n", end='')
+                print(f"Cannot start quaternion stream in {self._app_state.name}\n", end='')
                 return
             if (control_cmd := self._get_matching_control_cmd(kb_cmd)) is not None:
                 self.handle_request(control_cmd)
@@ -352,11 +355,9 @@ class ApplicationManager(threading.Thread):
         # self.log_device_status(response.dev_state)
         # NOTE: dev_state can not be UNKNOWN !
         try: 
-            dev_state = AppState(response.dev_state_val)
-            if dev_state == AppState.UNKNOWN:
-                raise ValueError("STM returned UNKNOWN state")
+            dev_state = DeviceState(response.dev_state_val)
         except ValueError:
-            print(f"Device state is unknown: {response.dev_state_val}\n", end='')
+            print(f"Device state unknown: {response.dev_state_val}\n", end='')
             self._app_state = AppState.UNKNOWN
             self._update_response_errors()
             return
@@ -372,7 +373,7 @@ class ApplicationManager(threading.Thread):
             self._conn_state = ConnectionState.LOST
 
     def _cancel_request(self, req):
-        print(f"Command {req.control_cmd} was canceled\n", end='')
+        print(f"Command {req.control_cmd.name} was canceled\n", end='')
         self._request_table.pop(req.request_id, None)
         self._cntrl_cmd_state = ControlCmdState.CANCELED
 
@@ -404,7 +405,8 @@ class ApplicationManager(threading.Thread):
         self._clean_man_queue() # clean all tasks in manager queue
         self._cancel_all_requests() # clean all requests in reqest table
         reference_time_us = time.time_ns() // 10**3 # int object in the end
-        payload = reference_time_us.to_bytes(8, byteorder='little') #cast to uint64 in little-endian
+        payload = reference_time_us.to_bytes(8, byteorder='little') # cast to uint64 in little-endian
+        print(f"Time as payload part: {payload.hex(' ')}\n",end='')
         self.handle_request(ControlCommands.SET_REF_TIME, payload)
         # blocking !
         try:
@@ -429,10 +431,9 @@ class ApplicationManager(threading.Thread):
 
 def main():
     stop_event = threading.Event()
-    uart_transport = MsgCommunicator()  # TODO: cfg for uart comm
+    uart_transport = MsgCommunicator(port="/dev/ttyACM0")  # TODO: cfg for uart comm
     ManQueue = Queue() #TODO: change to PriorityQueue
-    # AckQueue = Queue()
-    ack_timeout = 0.1
+    ManQueueTimeout = 0.05
     ScaledMeasQueue = Queue()
 
     request_table = {}
@@ -445,6 +446,7 @@ def main():
 
     app_manager_thread = ApplicationManager(uart_transport,
                                             ManQueue, 
+                                            ManQueueTimeout,
                                             request_table,
                                             request_timeout,
                                             stop_event)
@@ -452,11 +454,11 @@ def main():
         rx_thread.start()
         app_manager_thread.start()
         app_manager_thread.join()
-
+        print("App manager thread stopped\n",end='')
     except KeyboardInterrupt:
-        print("Keyboard Interrupt")
+        print("Keyboard Interrupt. Closing application ... \n", end='')
     except serial.SerialException:
-        print("Serial port error!")
+        print(f"({threading.current_thread().name}): Serial port error!")
     except TypeError as e:
         print(f"Error: {e}")
     except Exception as e:
