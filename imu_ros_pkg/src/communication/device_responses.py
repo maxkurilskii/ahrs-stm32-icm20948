@@ -6,19 +6,18 @@ from src.communication.com_protocol_codes import MessageCode
 @dataclass(frozen=True)
 class AcknowledgeResponse: 
     """Acknowledge message from the STM32."""
-    msg_code: MessageCode # can be either ACK or NACK
+    msg_code: MessageCode # can be only ACK 
     request_id: int
     control_cmd_val: int
-    error_code: int
-    # is_updated: bool = field(default=False)
+    error_code_val: int
+
 
 @dataclass(frozen=True)
 class StatusResponse: 
     """Device status message from the STM32."""
-    msg_code: MessageCode # can be only DEVICE_STATUS_RESPONCE
+    msg_code: MessageCode # can be only DEVICE_STATUS
     request_id: int
     control_cmd_val: int
-    error_code: int
     dev_state_val: int # temporary is the same meaning as AppState, except UNKNOWN
 
 

@@ -29,13 +29,18 @@ class MessageCode(IntEnum):
 # dict for correspondence of msg code and payload length (data len) byte
 MsgCodePayloadDict = {
     # MessageCode.START_QUAT_MEAS.value:  46,
-    MessageCode.START_QUAT_MEAS.value:    8,
-    MessageCode.STOP_QUAT_MEAS.value:     1, 
-    MessageCode.SET_REF_TIME.value:       8,
-    # MessageCode.ERROR_STATUS.value:     8,
-    MessageCode.START_CALIBRATE.value:    8,
-    MessageCode.STOP_CALIBRATE.value:     1,
-    MessageCode.SET_CALIB_DATA.value:     1
+    MessageCode.HANDSHAKE.value:            4, 
+    MessageCode.SET_REF_TIME.value:         4,
+    MessageCode.CHECK_DEVICE_STATUS.value:  4,
+    MessageCode.DEVICE_STATUS.value:        4,
+    MessageCode.START_QUAT_MEAS.value:      4,
+    MessageCode.STOP_QUAT_MEAS.value:       4, 
+    MessageCode.ACK.value:                  4,
+    MessageCode.NACK.value:                 4,
+    # MessageCode.ERROR_STATUS.value:       8,
+    # MessageCode.START_CALIBRATE.value:    8,
+    # MessageCode.STOP_CALIBRATE.value:     1,
+    # MessageCode.SET_CALIB_DATA.value:     1
 }
 
 class ErrorCode(Enum):

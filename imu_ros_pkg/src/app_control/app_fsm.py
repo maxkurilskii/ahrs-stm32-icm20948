@@ -1,17 +1,16 @@
 from enum import IntEnum, auto
-from dataclasses import dataclass, field
-from typing import List, Union, Optional, Tuple, Protocol
+from dataclasses import dataclass
 from src.communication.com_protocol_codes import MessageCode
 from .keyboard_cmd_source import KeyBoardCommmands
 
 
 
 class ControlCommands(IntEnum):
-    CHECK_DEVICE_STATUS = auto()
     HANDSHAKE           = auto()
+    SET_REF_TIME        = auto()
+    CHECK_DEVICE_STATUS = auto()
     START_QUAT_MEAS     = auto()
     STOP_QUAT_MEAS      = auto()
-    SET_REF_TIME        = auto()
     START_CALIBRATE     = auto()
     STOP_CALIBRATE      = auto()
     SET_CALIB_DATA      = auto()
@@ -33,7 +32,7 @@ class ConnectionState(IntEnum):
     # QUAT_MEAS_RX      = auto()
 
 class AppState(IntEnum):
-    UNKNOWN                           = auto()
+    UNKNOWN                           = -1
     IDLE                              = auto()
     # REF_TIME_REQUEST_PENDING          = auto()
     # QUAT_STREAM_REQUEST_PENDING       = auto()
@@ -43,6 +42,13 @@ class AppState(IntEnum):
     # CALIB_PARAM_ESTIMATION   = 5
     # CALIBRATE_REQUEST_PENDING         = auto()
     CALIBRATION                       = auto()
+
+
+class DeviceState(IntEnum):
+    IDLE                              = 0
+    QUAT_STREAM_ACTIVE                = auto()
+    QUAT_STREAM_PAUSED                = auto()
+    # CALIBRATION                       = auto()
 
 
 class AcknowledgeTimeoutError(Exception):
