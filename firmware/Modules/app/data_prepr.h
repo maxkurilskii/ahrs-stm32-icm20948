@@ -4,6 +4,7 @@
 #include "../Fusion/Fusion.h"
 #include "common.h"
 #include "ism20948_driver.h"
+#include "led_unit.h"
 
 #define SAMPLE_RATE 200.0f //should be equal to imu meas upd rate
 #define GAIN_BETA   1.2f  //gain or beta coef in ahrs

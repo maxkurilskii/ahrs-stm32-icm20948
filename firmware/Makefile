@@ -36,9 +36,7 @@ BUILD_DIR = build
 ######################################
 # C sources
 C_SOURCES =  \
-Core/Src/main.c \
-Core/Src/system_stm32f7xx.c \
-Core/Src/syscalls_min.c \
+$(wildcard Core/Src/*.c) \
 $(wildcard Middlewares/Fusion/*.c) \
 $(wildcard Modules/app/*.c) \
 $(wildcard Modules/imu_ism20948/*.c) \

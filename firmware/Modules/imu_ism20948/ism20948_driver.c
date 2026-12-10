@@ -1,6 +1,5 @@
 #include "ism20948_driver.h"
 
-
 uint8_t whoAmIValue = 0;
 
 //buffer to hold raw data
@@ -90,9 +89,10 @@ imu_raw_meas_t* get_imu_raw_measurement(void){
     //mag_responce[21] is dummy byte
     
     //check for mag field overflow (data are incorrect?)
-    if (mag_sr2 & (1U << MAG_ST2_HOFL_Pos)){
-        toggle_led(LED2);
-    }
+    // if (mag_sr2 & (1U << MAG_ST2_HOFL_Pos)){
+    //     toggle_led(LED2);
+    // }
+
     // LITTLE ENDIAN frm AK09916 <LSB first>: H_X_OUT_L -> H_X_OUT_H
     raw_meas_buf.r_mag[0] = (int16_t)((uint16_t)imu_resp[16]  << 8  | imu_resp[15]); 
     raw_meas_buf.r_mag[1] = (int16_t)((uint16_t)imu_resp[18]  << 8  | imu_resp[17]); 
