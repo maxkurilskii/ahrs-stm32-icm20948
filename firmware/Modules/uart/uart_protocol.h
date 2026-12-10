@@ -13,13 +13,29 @@
 #define MIN_FRAME_SIZE          6               // Min 1 byte for data field (in some status msgs will be ignored) 
 
 typedef enum{
-    START_CMD    = 0x10,   // (request msg) start publishing imu measurements (only one of: raw/scaled/euler/quaternion) 
-    STOP_CMD     = 0x11,   // (request msg) stop publishing imu measurements
-    IMU_MEAS     = 0x42,   // (responce msg) 
-    ERROR_ST     = 0x13,   // (responce msg) error status
-    CALIB_CMD    = 0x14,   // (request msg) calibrate magnetometer (and gyroscope) + start publishing scaled/raw imu measurements 
-    UPD_TIME_CMD = 0x15    // (request msg) update host (master ref) timestamp var included in cmd message  
-}message_code_t;
+    // HOST -> STM32: requests
+    CHECK_DEVICE_STATUS = 0x08,
+    HANDSHAKE           = 0x09,
+    SET_REF_TIME        = 0x10,      // Set reference time based on host posix timestamp 
+    START_QUAT_MEAS     = 0x11,      // Start quat measuring command
+    STOP_QUAT_MEAS      = 0x12,      // Stop quat measuring command
+    START_CALIBRATE     = 0x13,      // Start streaming imu scaled measurements command
+    STOP_CALIBRATE      = 0x14,      // Stop streaming imu scaled measurements command
+    SET_CALIB_DATA      = 0x15,      // Send calibration parameters for magnetometer
+
+    // STM32 -> HOST: responses
+    ACK                 = 0x16,
+    NACK                = 0x17,
+    DEVICE_STATUS       = 0x18,
+
+    // STM32 -> HOST: telemetry
+    IMU_SCALED_MEAS     = 0x42,
+    QUAT_MEAS           = 0x43
+
+    // STM32 -> HOST: requests
+    // HEARTBEAT         = 0x20
+
+} message_code_t;
 
 typedef enum{
     NO_ERROR,           // 0 used as acknowledge msg (tests)

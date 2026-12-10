@@ -5,13 +5,11 @@ static void reset_routine(ParseState *parse_state, uint8_t *frame_index){
     *frame_index = 0;
 }
 
-
-error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
+error_code_t parse_protocol_frame(message_instance_t *host_req, uint8_t data)
 {
     static ParseState parse_state = WAIT_START_BYTE;
     static uint8_t frame[MAX_FRAME_SIZE] = {};
     static uint8_t i = 0;
-
 
     switch(parse_state){
         case WAIT_START_BYTE: {
@@ -19,7 +17,6 @@ error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
                 parse_state = WAIT_MSG_CODE;
                 frame[i++] = data;
             } else{
-                stats.parse_hard_errors += 1;
                 reset_routine(&parse_state, &i);
                 // transmit_control_msg_usart3(ERROR_ST, INC_START_BYTE);
                 return INC_START_BYTE;
@@ -27,13 +24,12 @@ error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
             break;
         }
         case WAIT_MSG_CODE: {
-            if (is_valid_msg_code(data)){
+            if (is_valid_request_msg_code(data)){
                 parse_state = WAIT_DATA_LEN;
-                pld->msg_code = frame[i++] = data;
+                host_req->msg_code = frame[i++] = data;
             } else{
                 reset_routine(&parse_state, &i);
                 // transmit_control_msg_usart3(ERROR_ST, INC_MSG_CODE);
-                stats.parse_hard_errors += 1;
                 return INC_MSG_CODE;
             }
             break;
@@ -41,18 +37,17 @@ error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
         case WAIT_DATA_LEN: {
             if (0 < data && data < MAX_FRAME_SIZE - 5){
                 parse_state = WAIT_DATA;
-                pld->payload_len = frame[i++] = data;
+                host_req->payload_len = frame[i++] = data;
             } else {
                 reset_routine(&parse_state, &i);
                 // transmit_control_msg_usart3(ERROR_ST, INC_FRAME_LEN);
-                stats.parse_hard_errors += 1;
                 return INC_FRAME_LEN;
             }
             break;
         }
         case WAIT_DATA: {
             frame[i++] = data;
-            if (i - 3 == pld->payload_len)
+            if (i - 3 == host_req->payload_len)
                 parse_state = WAIT_CRC_H;
             break;
         }
@@ -67,11 +62,10 @@ error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
             if(crc16 != 0x00){
                 reset_routine(&parse_state, &i);
                 // transmit_control_msg_usart3(ERROR_ST, INC_CRC);
-                stats.parse_hard_errors += 1;
                 return INC_CRC;
             }
             else{
-                memcpy(pld->payload, &frame[i - 1 - pld->payload_len], pld->payload_len);
+                memcpy(host_req->payload, &frame[i - 1 - host_req->payload_len], host_req->payload_len);
                 reset_routine(&parse_state, &i);
                 return NO_ERROR;
             }
@@ -79,7 +73,6 @@ error_code_t parse_protocol_frame(PayloadInstance *pld, uint8_t data)
         default:{
             reset_routine(&parse_state, &i);
             // transmit_control_msg_usart3(ERROR_ST, INC_FRAME_CASE);
-            stats.parse_hard_errors += 1;
             return INC_FRAME_CASE;
         }
     }
@@ -106,6 +99,17 @@ void encode_protocol_frame(uint8_t *frame, uint8_t *payload, message_code_t msg_
     frame[frame_length - 1] = (uint8_t)(crc16_val);      // crc_l
 }
 
+bool is_valid_request_msg_code(message_code_t v)
+{
+    return ((v == CHECK_DEVICE_STATUS) 
+            || (v == HANDSHAKE)
+            || (v == SET_REF_TIME) 
+            || (v == START_QUAT_MEAS)
+            || (v == STOP_QUAT_MEAS)
+            || (v == START_CALIBRATE)
+            || (v == STOP_CALIBRATE)
+            || (v == SET_CALIB_DATA));
+}
 
 
 // typedef struct{
