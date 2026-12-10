@@ -138,7 +138,7 @@ class StreamParser:
         try:
             MessageCode(raw_byte)
         except ValueError:
-            # print("Incorrect MSG CODE")
+            print("Incorrect MSG CODE\n", end='')
             return False
         else:
             return True
@@ -207,7 +207,7 @@ class StreamParser:
                 # print(f"LEN MSG: {left_len}, mark index: {self._mark_index}")
                 msg_code_value: int = self._msg[self._mark_index + 1]
                 if not self._is_valid_msg_code(msg_code_value):
-                    # print(f"MSG CODE Error! {msg_code_value}")
+                    print(f"MSG CODE Error! {msg_code_value}\n", end='')
                     self._mark_index += 1
                     self._cur_parse_state = ParseStates.WAIT_START
                     continue # снова начинаем парсинг со следущего байта
@@ -216,7 +216,7 @@ class StreamParser:
                     self._cur_parse_state = ParseStates.WAIT_BODY
                     self._payload_len = MsgCodePayloadDict[msg_code_value]
                 else:
-                    # print("DATA LEN Error!")
+                    print("DATA LEN Error!\n", end='')
                     self._mark_index += 1
                     self._cur_parse_state = ParseStates.WAIT_START
                     continue # снова начинаем парсинг со следущего байта
@@ -232,7 +232,7 @@ class StreamParser:
             with memoryview(self._msg) as view:
                 with view[self._mark_index:self._mark_index + self._payload_len + 5] as possible_msg:
                     if calculate_crc16(possible_msg, len(possible_msg)) != 0x00:
-                        # print("CRC error", crc)
+                        print("CRC error\n", end='')
                         self._crc16_error_cntr += 1
                         self._mark_index += 1 # снова начинаем парсинг со следущего байта  
                     else:
@@ -243,6 +243,6 @@ class StreamParser:
                         # manual reset 
                         # del self._msg[:self._mark_index]
                         self._mark_index += self._payload_len + 5 #  начинаем парсинг c начала следущего пакета! 
-                        print(f"Last msg cleared from buffer, current len: {len(self._msg) - self._mark_index}") # 0 !
+                        # print(f"Last msg cleared from buffer, current len: {len(self._msg) - self._mark_index}\n", end='') # 0 !
                     self._cur_parse_state = ParseStates.WAIT_START
 

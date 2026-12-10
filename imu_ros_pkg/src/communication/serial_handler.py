@@ -106,7 +106,7 @@ class MsgCommunicator:
                 return self.msg_parser.get_message()
             
             # wait for one byte in serial port
-            one_byte = self._serial.read(1) # timeout 
+            one_byte = self._serial.read(1) # read one byte with timeout 
             if not one_byte:
                 try_counter += 1
                 if try_counter * self._read_timeout >= self._max_try_timeout:
@@ -123,7 +123,7 @@ class MsgCommunicator:
             if self.msg_parser.is_msg_available(): 
                 return self.msg_parser.get_message()
                
-        raise serial.SerialException('Port is closed!')
+        raise serial.SerialException('Port suddenly closed!')
 
     def close_connection(self):
         self._serial.close()
