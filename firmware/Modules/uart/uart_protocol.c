@@ -80,12 +80,40 @@ error_code_t parse_protocol_frame(message_instance_t *host_req, uint8_t data)
     return NOT_ENOUGH_DATA;
 }
 
-
-bool is_valid_msg_code(message_code_t v)
+uint8_t encode_ack(uint8_t* resp_frame, message_instance_t *host_req, error_code_t err_code)
 {
-    return (v == START_CMD) || (v == STOP_CMD) || (v == CALIB_CMD) || (v == UPD_TIME_CMD);
+    resp_frame[0] = PROTOCOL_START_BYTE;
+    resp_frame[1] = ACK;
+    resp_frame[2] = 4;  // pld length
+    // payload part: request id (2 bytes) + control cmd (1 byte)
+    resp_frame[3] = host_req->payload[0];
+    resp_frame[4] = host_req->payload[1];
+    resp_frame[5] = host_req->payload[2];
+    resp_frame[6] = err_code;
+    uint8_t frame_length = resp_frame[2] + 5;  
+    uint16_t crc16_val = CRC16_Calculate(resp_frame, frame_length - 2); // except crc itself (2 bytes)
+    resp_frame[frame_length - 2] = (uint8_t)(crc16_val >> 8); // crc_h
+    resp_frame[frame_length - 1] = (uint8_t)(crc16_val);      // crc_l
+    return frame_length;
 }
 
+
+uint8_t encode_device_status(uint8_t* resp_frame, message_instance_t *host_req, uint8_t dev_state)
+{
+    resp_frame[0] = PROTOCOL_START_BYTE;
+    resp_frame[1] = DEVICE_STATUS;
+    resp_frame[2] = 4;  
+    // payload part: request id (2 bytes) + control cmd (1 byte) 
+    resp_frame[3] = host_req->payload[0];
+    resp_frame[4] = host_req->payload[1];
+    resp_frame[5] = host_req->payload[2];
+    resp_frame[6] = dev_state;
+    uint8_t frame_length = 4 + 5;  
+    uint16_t crc16_val = CRC16_Calculate(resp_frame, frame_length - 2); // except crc itself (2 bytes)
+    resp_frame[frame_length - 2] = (uint8_t)(crc16_val >> 8); // crc_h
+    resp_frame[frame_length - 1] = (uint8_t)(crc16_val);      // crc_l
+    return frame_length;
+}
 
 void encode_protocol_frame(uint8_t *frame, uint8_t *payload, message_code_t msg_code, uint8_t payload_len)
 {
