@@ -237,7 +237,7 @@ class ApplicationManager(threading.Thread):
         #     self._request_id += 1
         #     self.handle_request(cmd, self._request_id)
 
-    def handle_request(self, cmd: ControlCommands, payload = b'\x00'):
+    def handle_request(self, cmd: ControlCommands, payload = None):
         msg_code = self._get_matching_msg_code(cmd)
         if msg_code is None:
             raise ValueError(f"Unsupported command: {cmd}")
@@ -255,9 +255,12 @@ class ApplicationManager(threading.Thread):
         self._request_id = req_id
         # self._response_updated = False
         try:
+            if payload:
                 self.transport.write_package(msg_code.value, 
-                                    # req_id.to_bytes(2, 'little'))
-                                    req_id.to_bytes(2, 'little') + payload)
+                    req_id.to_bytes(2, 'little') + cmd.value.to_bytes(1, 'little') + payload)
+            else:
+                self.transport.write_package(msg_code.value, 
+                    req_id.to_bytes(2, 'little') + cmd.value.to_bytes(1, 'little')) 
         except serial.SerialException:
             self._request_table.pop(req_id, None)
             self._cntrl_cmd_state = ControlCmdState.CANCELED
@@ -291,19 +294,19 @@ class ApplicationManager(threading.Thread):
             return None
 
         if isinstance(response, AcknowledgeResponse) and response.msg_code == MessageCode.NACK:
-            print(f"Request NOT accepted (NACK): {req.control_cmd}\n",end='')
-            # IF NACK is received -> connection is stable -> there are stm-side failures
-            print(f"Command {req.control_cmd} was canceled\n", end='')
+            print(f"Request NOT accepted (NACK): {req.control_cmd.name}\n", end='')
+            # IF NACK is received -> connection is stable -> there may be stm-side failures
+            # print(f"Control command {req.control_cmd.name} is canceled\n", end='')
             self._cntrl_cmd_state = ControlCmdState.CANCELED
             self.handle_not_ack_response(response)
         
         elif isinstance(response, AcknowledgeResponse) and response.msg_code == MessageCode.ACK: 
-            print(f"Request accepted (ACK): {req.control_cmd}\n", end='')
+            print(f"Request accepted (ACK): {req.control_cmd.name}\n", end='')
             self._cntrl_cmd_state = ControlCmdState.DONE
             self.handle_ack_response(response)
         
         elif isinstance(response, StatusResponse) and response.msg_code == MessageCode.DEVICE_STATUS: 
-            print(f"Request accepted (DEV_STATUS): {req.control_cmd}\n", end='')
+            print(f"Request accepted (DEV_STATUS): {req.control_cmd.name}\n", end='')
             self._cntrl_cmd_state = ControlCmdState.DONE
             self.handle_device_status_response(response)
         else:
@@ -318,14 +321,14 @@ class ApplicationManager(threading.Thread):
         return response
 
     
-    def handle_not_ack_response(self, response: Union[AcknowledgeResponse, StatusResponse]):
+    def handle_not_ack_response(self, response: AcknowledgeResponse):
         # log_error_code
         # if (response.control_cmd_val == ControlCommands.STOP_QUAT_MEAS.value 
         #     and self._app_state is AppState.QUAT_STREAM_ACTIVE):
         #     # self._app_state = AppState.UNKNOWN
         #     self._update_response_errors()
 
-        if response.error_code == ErrorCode.INC_CRC.value:
+        if response.error_code_val == ErrorCode.INC_CRC.value:
             print("Incorrect CRC")
         ...
 
