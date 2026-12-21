@@ -1,8 +1,8 @@
 #include "app.h"
 #include "system_clock_init.h" 
 
-#define APP_PROCESS
-#define TEST_RB_PERF
+#define APP_PROCESS     0
+#define TEST_RB_PERF    1
 #define CURRENT_MAIN_ROUTINE    APP_PROCESS
 
 volatile uint32_t usCounter = 0;
@@ -27,9 +27,9 @@ int main(void)
     SysClockInit();
     SysTickInit();
     
-    #ifdef CURRENT_MAIN_ROUTINE == APP_PROCESS
+    #if (CURRENT_MAIN_ROUTINE == APP_PROCESS)
         app_routine();
-    #elif CURRENT_MAIN_ROUTINE == TEST_RB_PERF
+    #elif (CURRENT_MAIN_ROUTINE == TEST_RB_PERF)
         test_ring_buffer();
     #endif
 

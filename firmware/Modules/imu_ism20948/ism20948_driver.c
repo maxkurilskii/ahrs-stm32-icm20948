@@ -22,7 +22,11 @@ imu_calib_params_t calib_params = {
     .gyro_bias = {0},
     .accel_bias = {0},
     .accel_mtx = {0},
-    .mag_bias = {-35.823315143446436, 12.234985141360744, 10.116295654920302}, 
+    .mag_bias = {
+            -35.823315143446436, 
+            12.234985141360744, 
+            10.116295654920302
+        }, 
     
     .mag_mtx = {
             {1.545138, 0.071528, -0.149728},
@@ -35,11 +39,12 @@ static void powerup_imu(void);
 static void configure_gyro(void);
 static void configure_accel(void);
 static void configure_magnetometer(void);
-static void IMU_Timer_Init(void);
+static void IMU20948_Init(void);
+static void IMU_Timer_Init(uint16_t meas_update_period_ms);
 
 /* Internal proccessing functions */
-static void convert_raw_to_scaled_meas(imu_raw_meas_t* r_meas, imu_scaled_meas_t* s_meas);
-static imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas);
+// static void convert_raw_to_scaled_meas(imu_raw_meas_t* r_meas, imu_scaled_meas_t* s_meas);
+// static imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas);
     
 
 // ----- "Public" functions* ----
@@ -53,7 +58,7 @@ void start_reading_imu_measurement(void){
 }
 
 imu_scaled_meas_t* get_imu_corrected_measurement(void){
-    get_imu_raw_measurement();
+    get_imu_raw_measurement(); // update local raw_meas_buf without return 
     convert_raw_to_scaled_meas(&raw_meas_buf, &scaled_meas_buf);
     correct_imu_scaled_measurement(&scaled_meas_buf);
     return &scaled_meas_buf;
@@ -125,7 +130,7 @@ void calibrate_gyro(void){
         //cur_spi_state = SPI_READING; 
         start_reading_imu_measurement(); 
         while(cur_spi_state != SPI_DATA_READY); //blocking until dma sets flag
-        //get data from spi buffer and write in local-file raw_meas_buf 
+        //get data from spi buffer and write in raw_meas_buf 
         get_imu_raw_measurement(); 
         convert_raw_to_scaled_meas(&raw_meas_buf, &scaled_meas_buf);
         meas_sum[0] += scaled_meas_buf.s_gyro[0];
@@ -176,11 +181,31 @@ void IMU20948_Init(void){
     // transmit_byte_usart3_debug(get_register_value(USER_CTRL_ADD));
     // transmit_byte_usart3_debug(get_register_value(WHO_AM_I));
     
+}
+
+
+
+static inline bool is_period_valid(uint16_t meas_upd_period_ms){
+    return (meas_upd_period_ms > 0 && meas_upd_period_ms <= 65) ? 1 : 0;
+} 
+
+/* Imu measurments update should satisfy 2 cond: 
+    1)  period is > 0 and < ~ 65 ms as 16-bit timer is used (max auto-reload value is 65535)
+    2)  rate is within imu20948 sensor bounds: (0, 1000] Hz
+*/
+uint8_t IMU_Driver_Init()
+{
+    IMU20948_Init(); // default sensor upd rate: gyro, accel ~1 kHz, mag = 100 Hz
+
     /* Set initial state */
     cur_spi_state = SPI_FREE;
     
-    /* INITIALIZE IMU TIMER9*/
-    IMU_Timer_Init();
+    if (!is_period_valid(IMU_MEAS_PERIOD_MS)){
+        return 0;
+    }
+    
+    /* INITIALIZE STM TIMER9*/
+    IMU_Timer_Init(IMU_MEAS_PERIOD_MS);
 
     /* Calibrate unit in "blocking" manner */
     if (EXECUTE_CALIB){
@@ -188,6 +213,8 @@ void IMU20948_Init(void){
         //calibrate_accel(); not impl yet
         //calibrate_mag(); not impl yet    
     }
+
+    return 1;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -195,20 +222,20 @@ void IMU20948_Init(void){
 
 
 
-static void convert_raw_to_scaled_meas(imu_raw_meas_t* r_meas, imu_scaled_meas_t* s_meas){
+void convert_raw_to_scaled_meas(imu_raw_meas_t* r_meas, imu_scaled_meas_t* s_meas){
     for(uint8_t i = 0; i < 3; i++){
         //Account accel data SENS for chosen FULL SCALE range (+/- 2g)
-        s_meas->s_accel[i] =  r_meas->r_accel[i]	/ 16384.0f; 
+        s_meas->s_accel[i] =  r_meas->r_accel[i] / ACCEL_LSB_PER_G; 
         //Account gyro data SENS for chosen FULL SCALE range (+/- 500dps)
-        s_meas->s_gyro[i] = r_meas->r_gyro[i] / 65.5f;
+        s_meas->s_gyro[i] = r_meas->r_gyro[i] / GYRO_LSB_PER_DPS;
         //Account mag data SENS .15 
-        s_meas->s_mag[i] = r_meas->r_mag[i] * 0.15; 
+        s_meas->s_mag[i] = r_meas->r_mag[i] * MAG_uT_PER_LSD; 
     }
 }
 
 
 
-static imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas){
+imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas){
     /* GYRO corection: meas_corrected = meas - bias*/
     meas->s_gyro[0] -= calib_params.gyro_bias[0];
     meas->s_gyro[1] -= calib_params.gyro_bias[1];
@@ -235,15 +262,15 @@ static imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas
 
 
 
-static void IMU_Timer_Init(void){
+static void IMU_Timer_Init(uint16_t meas_upd_period_ms){
     //Enable tim9(16bit timer) clock from APB2 (108 MHz)
     RCC->APB2ENR |= RCC_APB2ENR_TIM9EN;
     
     //Prescaler = 107: 108 Mhz / (107 + 1) = 1 Mhz (1us per tick)
     TIM9->PSC = 107; 
     //ARR is (TIM9_PERIOD_MS / 1000) * Fcnt_tick 
-    TIM9->ARR = TIM9_PERIOD_MS * 1000; 
-    
+    // TIM9->ARR = TIM9_PERIOD_MS * 1000; 
+    TIM9->ARR = meas_upd_period_ms * 1000; 
     //Update Prescaler and ARR registers before start
     TIM9->EGR |= TIM_EGR_UG;
     TIM9->SR &= ~TIM_SR_UIF; //cleat flag!

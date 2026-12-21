@@ -15,6 +15,7 @@
                 "${workspaceFolder}/Drivers/CMSIS/Include",
                 "${workspaceFolder}/Drivers/CMSIS/Device/ST/STM32F7xx/Include",
                 "${workspaceFolder}/Modules/app",
+                "${workspaceFolder}/Modules/config",
                 "${workspaceFolder}/Modules/imu_ism20948",
                 "${workspaceFolder}/Modules/uart",
                 "${workspaceFolder}/Middlewares/Fusion"

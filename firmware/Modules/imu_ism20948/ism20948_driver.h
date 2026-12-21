@@ -2,9 +2,16 @@
 #define IMU_ISM_20948_H
 
 #include "common.h"
+#include "app_config.h"
 #include "imu_data_types.h"
 #include "spi.h"
+
 // #include "uart_driver.h"
+
+// Imu sensivity settings
+#define ACCEL_LSB_PER_G     16384.0f
+#define GYRO_LSB_PER_DPS    65.5f
+#define MAG_uT_PER_LSD      0.15 // multilply!
 
 //imu ism20948 registers addresses and bite field
 #define WHO_AM_I	                0x00
@@ -96,9 +103,8 @@
 
 
 /* ------------------------------------------------------------- */
-#define TIM9_PERIOD_MS          5
-#define EXECUTE_CALIB           1 //or 0
-#define GYRO_CALIB_MEAS_NUMBER  1000
+#define TIM9_PERIOD_MS          5 // not used
+
 
 extern  uint8_t whoAmIValue;
 
@@ -106,7 +112,7 @@ extern  uint8_t whoAmIValue;
 uint8_t test_imu_startup(void);
 void IMU_Timer_Start(void);
 void IMU_Timer_Stop(void);
-void IMU20948_Init(void);
+uint8_t IMU_Driver_Init();
 void calibrate_gyro(void);
 
 /* getter to read ism20948 register value*/
@@ -116,6 +122,8 @@ uint8_t get_register_value(uint8_t reg_addr);
 void start_reading_imu_measurement(void);
 
 /* getters of scaled imu measurements from spi buffer */
+void convert_raw_to_scaled_meas(imu_raw_meas_t* r_meas, imu_scaled_meas_t* s_meas);
+imu_scaled_meas_t* correct_imu_scaled_measurement(imu_scaled_meas_t* meas);
 imu_scaled_meas_t* get_imu_corrected_measurement(void); 
 imu_scaled_meas_t* get_imu_scaled_measurement(void);
 

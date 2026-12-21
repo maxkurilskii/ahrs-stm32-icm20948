@@ -63,7 +63,7 @@ uint8_t UartWrite_2_TxRingBuffer(uint8_t *data, uint8_t data_len)
  * DMA/USART TX transfer has completed.
  * If the buffer is empty or transmission is still in progress, returns.
  *
- * Otherwise, reads all available bytes (not frames!) from the TX ring buffer into
+ * Otherwise, reads(copies) all available bytes (not frames!) from the TX ring buffer into
  * the DMA TX buffer and starts a new DMA transfer.
  * The TX state prevents starting a new transfer while the previous
  * one is in progress. It is updated by the DMA1 Stream3 interrupt
@@ -71,7 +71,7 @@ uint8_t UartWrite_2_TxRingBuffer(uint8_t *data, uint8_t data_len)
  */
 void UartTX_Task(){
     if (rb_is_empty(&tx_ring_buffer) || cur_usart3_tx_state == USART3_TX_TRANSMITING)
-        return;
+        return; 
 
     cur_usart3_tx_state = USART3_TX_TRANSMITING;
     DMA1_Stream3->CR &= ~DMA_SxCR_EN;

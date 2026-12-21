@@ -64,7 +64,6 @@ typedef struct{
     uint8_t payload_len;
 }PayloadInstance;
 
-
 typedef struct{
     message_code_t msg_code;
     uint8_t payload[MAX_FRAME_SIZE - 5];
@@ -72,7 +71,7 @@ typedef struct{
 } message_instance_t;
 
 bool is_valid_request_msg_code(message_code_t v);
-error_code_t parse_protocol_frame(message_instance_t *host_req, uint8_t data);
+error_code_t parse_protocol_frame(message_instance_t *host_request, uint8_t data);
 
 void encode_protocol_frame(uint8_t *frame, uint8_t *payload, message_code_t msg_code, uint8_t payload_len);
 uint8_t encode_ack(uint8_t* resp_frame, message_instance_t *host_req, error_code_t err_code);
